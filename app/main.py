@@ -18,14 +18,14 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(entries_router,dependencies=[Depends(require_api_key)])
-app.include_router(search_router,dependencies=[Depends(require_api_key)])
-app.include_router(analytics_sentiment_router,dependencies=[Depends(require_api_key)])
-app.include_router(analytics_concept_frequency_router,dependencies=[Depends(require_api_key)])
-app.include_router(analytics_concept_coocurrence_router,dependencies=[Depends(require_api_key)])
-app.include_router(semantic_router,dependencies=[Depends(require_api_key)])
-app.include_router(insights_router,dependencies=[Depends(require_api_key)])
+app.include_router(entries_router,dependencies=[Depends(require_api_key)],prefix="/api")
+app.include_router(search_router,dependencies=[Depends(require_api_key)],prefix="/api")
+app.include_router(analytics_sentiment_router,dependencies=[Depends(require_api_key)],prefix="/api")
+app.include_router(analytics_concept_frequency_router,dependencies=[Depends(require_api_key)],prefix="/api")
+app.include_router(analytics_concept_coocurrence_router,dependencies=[Depends(require_api_key)],prefix="/api")
+app.include_router(semantic_router,dependencies=[Depends(require_api_key)],prefix="/api")
+app.include_router(insights_router,dependencies=[Depends(require_api_key)].prefix="/api")
 
-@app.get("/ping")
+@app.get("/api/ping")
 def test_check():
     return {"status":"ok"}
