@@ -24,7 +24,7 @@ app.include_router(analytics_sentiment_router,dependencies=[Depends(require_api_
 app.include_router(analytics_concept_frequency_router,dependencies=[Depends(require_api_key)],prefix="/api")
 app.include_router(analytics_concept_coocurrence_router,dependencies=[Depends(require_api_key)],prefix="/api")
 app.include_router(semantic_router,dependencies=[Depends(require_api_key)],prefix="/api")
-app.include_router(insights_router,dependencies=[Depends(require_api_key)].prefix="/api")
+app.include_router(insights_router,dependencies=[Depends(require_api_key)],prefix="/api")
 
 @app.get("/api/ping")
 def test_check():
