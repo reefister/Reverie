@@ -9,7 +9,20 @@ from fastapi import Depends
 from app.auth import require_api_key
 
 
-app = FastAPI()
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+
+@app.middleware("http")
+async def private_responses(request, call_next):
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.get("/api/session", dependencies=[Depends(require_api_key)])
+def check_session():
+    return {"authenticated": True}
+
 
 app.add_middleware(
     CORSMiddleware,

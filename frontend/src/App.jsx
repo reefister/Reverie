@@ -2,8 +2,83 @@ import { useState, useEffect } from 'react'
 import ReactMarkdown from 'react-markdown'
 
 export default function App() {
-  const [tab, setTab] = useState('entries')
+  const [session, setSession] = useState(null)
+  const [keyInput, setKeyInput] = useState('')
+  const [checking, setChecking] = useState(false)
+  const [error, setError] = useState('')
 
+  async function verify(key, signal) {
+    setChecking(true)
+    setError('')
+    try {
+      const response = await fetch('/api/session', {
+        headers: { 'X-API-Key': key }, cache: 'no-store', signal,
+      })
+      if (!response.ok || (await response.json()).authenticated !== true) {
+        throw new Error('Rejected')
+      }
+      if (signal.aborted) return
+      sessionStorage.setItem('reverie_key', key)
+      setKeyInput('')
+      setSession({ key, controller: new AbortController() })
+    } catch {
+      if (signal.aborted) return
+      sessionStorage.removeItem('reverie_key')
+      setKeyInput('')
+      setError('Could not unlock. Check your key and the API connection.')
+    } finally {
+      if (!signal.aborted) setChecking(false)
+    }
+  }
+
+  useEffect(() => {
+    const saved = sessionStorage.getItem('reverie_key')
+    const controller = new AbortController()
+    if (saved) verify(saved, controller.signal)
+    return () => controller.abort()
+  }, [])
+
+  function submit(event) {
+    event.preventDefault()
+    if (!checking && keyInput.trim()) verify(keyInput.trim(), new AbortController().signal)
+  }
+
+  function lock() {
+    session.controller.abort()
+    sessionStorage.removeItem('reverie_key')
+    setSession(null)
+  }
+
+  // Unmounting Journal discards entries, searches, and generated answers together.
+  if (session) return <Journal session={session} handleLock={lock} />
+
+  return (
+    <div className="min-h-screen bg-stone-50 flex items-center justify-center p-8">
+      <form
+        onSubmit={submit}
+        className="bg-white rounded-2xl p-8 shadow-sm border border-stone-100 w-full max-w-sm space-y-4"
+      >
+        <h1 className="text-2xl font-semibold text-stone-900">Reverie</h1>
+        {error && <p role="alert">{error}</p>}
+        <input
+          type="password"
+          value={keyInput}
+          onChange={e => setKeyInput(e.target.value)}
+          placeholder="Access key"
+          className="w-full border border-stone-200 rounded-xl px-4 py-2.5 text-sm outline-none focus:border-amber-400"
+        />
+        <button disabled={checking || !keyInput.trim()} className="w-full py-2 bg-amber-500 hover:bg-amber-400 text-white rounded-xl text-sm font-medium">
+          {checking ? "Checking?" : "Unlock"}
+        </button>
+      </form>
+    </div>
+  )
+}
+
+function Journal({ session, handleLock }) {
+  const [tab, setTab] = useState('entries')
+  const [error, setError] = useState('')
+  const apiKey = session.key
   const [entries, setEntries] = useState([])
   const [offset, setOffset] = useState(0)
   const [query, setQuery] = useState('')
@@ -17,12 +92,28 @@ export default function App() {
   const [insightLoading, setInsightLoading] = useState(false)
   const [expandedSource, setExpandedSource] = useState(null)
 
+  async function api(path) {
+    const { signal } = session.controller
+    setError('')
+    try {
+      const response = await fetch(`/api${path}`, {
+        headers: { 'X-API-Key': apiKey }, cache: 'no-store', signal,
+      })
+      if (!signal.aborted && response.status === 401) handleLock()
+      if (!response.ok) throw new Error('Request failed')
+      return await response.json()
+    } catch (cause) {
+      if (!signal.aborted) setError('Request failed. Please try again.')
+      throw cause
+    }
+  }
+
   useEffect(() => {
-    if (isSearching) return
-    fetch(`http://localhost:8000/entries?limit=${limit}&offset=${offset}`)
-      .then(res => res.json())
-      .then(data =>  setEntries(data))
-  }, [offset, isSearching])
+    if (!apiKey || isSearching) return
+    api(`/entries?limit=${limit}&offset=${offset}`)
+      .then(data => setEntries(data))
+      .catch(() => {})
+  }, [offset, isSearching, apiKey])
 
   useEffect(() => {
     if (query.trim()) handleSearch()
@@ -34,12 +125,12 @@ export default function App() {
       return
     }
     setIsSearching(true)
-    const endpoint = searchMode === 'keyword'
-      ? `http://localhost:8000/search?word=${encodeURIComponent(query)}`
-      : `http://localhost:8000/semantic_search?word=${encodeURIComponent(query)}`
-    fetch(endpoint)
-      .then(res => res.json())
-      .then(data => setEntries(data))
+    const path = searchMode === 'keyword'
+      ? `/search?word=${encodeURIComponent(query)}`
+      : `/semantic_search?word=${encodeURIComponent(query)}`
+    api(path)
+      .then(data => setEntries(Array.isArray(data) ? data : []))
+      .catch(() => {})
   }
 
   const handleClear = () => {
@@ -52,23 +143,32 @@ export default function App() {
     if (!insightQuery.trim()) return
     setInsightLoading(true)
     setInsightResult(null)
-    fetch(`http://localhost:8000/insights?q=${encodeURIComponent(insightQuery)}`)
-      .then(res => res.json())
+    api(`/insights?q=${encodeURIComponent(insightQuery)}`)
       .then(data => {
-        setInsightResult(data)
+        setInsightResult(data.answer ? data : null)
         setInsightLoading(false)
       })
+      .catch(() => setInsightLoading(false))
   }
 
   return (
-    <div className="min-h-screen bg-stone-50 text-stone-800 p-8 max-w-none mx-auto">
+    <div className="min-h-screen bg-stone-50 text-stone-800 p-8 max-w-6xl mx-auto">
 
       {/* Header */}
-      <div className="mb-8">
-        <h1 className="text-4xl font-semibold tracking-tight text-stone-900">Reverie</h1>
-        <p className="text-sm text-stone-400 mt-1">Your journal, illuminated</p>
+      <div className="mb-8 flex items-start justify-between">
+        <div>
+          <h1 className="text-4xl font-semibold tracking-tight text-stone-900">Reverie</h1>
+          <p className="text-sm text-stone-400 mt-1">Your journal, illuminated</p>
+        </div>
+        <button
+          onClick={handleLock}
+          className="text-xs text-stone-400 hover:text-stone-600"
+        >
+          Lock
+        </button>
       </div>
 
+      {error && <p role="alert">{error}</p>}
       {/* Tabs */}
       <div className="flex gap-1 mb-8 border-b border-stone-200 pb-0">
         <button
