@@ -19,7 +19,7 @@ def extract_concepts(text):
                     "role": "system",
                     "content": (
                         "you're reviewing a journal to detect concepts per entry in the journal, this data will be used for deeper analysis, so your task is to accurately detect concepts for each entry, return only a JSON array of strings, nothing else."
-                       
+
                     )
                 },
                 {"role": "user", "content": str(text)}
@@ -29,14 +29,14 @@ def extract_concepts(text):
         )
         return completion.choices[0].message.content.strip()
     except Exception as e:
-        print(f"Groq API Error: {e}")
+        print("Groq request failed")
         return None
 
 
 conn = get_connection()
 cursor = conn.cursor()
 
-get_query = """select * from journal_entries"""
+get_query = """SELECT j.* FROM journal_entries j JOIN entry_features e ON e.entry_id=j.id WHERE e.concepts IS NULL"""
 
 cursor.execute(get_query)
 
@@ -57,11 +57,13 @@ for id_value,dayone_id,date,raw_text_value,raw_json,created_at in tuple_rows:
     except json.JSONDecodeError:
         print(f"Skipping entry {entry_id}: malformed JSON response")
         continue
+    if not isinstance(concepts, list) or not all(isinstance(c, str) and c.strip() for c in concepts):
+        print("Skipping invalid concept list")
+        continue
     cursor.execute(update_query,(json.dumps(concepts),entry_id))
     print(f"processing {entry_id}")
     conn.commit()
 
-    
+
 cursor.close()
 conn.close()
-
