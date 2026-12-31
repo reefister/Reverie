@@ -168,3 +168,9 @@ The final JSON matched {"authenticated": true}. This checks the key without requ
 If verification fails, hold the frontend release. Check service state and the deployed revision. For a code regression, review and revert the offending commit on the laptop, rerun tests, push and repeat the verified deployment. No rollback was required.
 **Release boundary**
 The browser build was tested locally. Publishing to S3 and configuring encrypted origin access remain separate work. The documentation-only follow-up needs no API restart.
+
+## 2026-12-31 release follow-up
+
+The backend and frontend POST migration were deployed and verified through CloudFront. CloudFront accepts its full HTTP method group for /api/*; Caddy limits the forwarded methods to GET, HEAD, OPTIONS and POST. API caching remains disabled. The static release uploaded hashed assets before index.html, then invalidated only / and /index.html.
+
+Database migration is executed from the project root with python -m database.migrate. A pre-migration encrypted backup succeeded. The migration ran twice on EC2 without reducing aggregate feature counts. The disposable integration test verified two ingestion runs with synthetic entries and mocked providers. Backfill remains deferred.
