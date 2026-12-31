@@ -2,6 +2,8 @@
 
 A personal journal intelligence application that turns Day One exports into searchable entries, semantic representations, sentiment, concepts and evidence-grounded AI insights.
 
+**Live application:** [Reverie](https://drnftyquomw3s.cloudfront.net/) (API key required)
+
 ## Architecture
 
 ```mermaid
