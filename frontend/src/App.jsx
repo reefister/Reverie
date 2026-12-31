@@ -92,12 +92,13 @@ function Journal({ session, handleLock }) {
   const [insightLoading, setInsightLoading] = useState(false)
   const [expandedSource, setExpandedSource] = useState(null)
 
-  async function api(path) {
+  async function api(path, body) {
     const { signal } = session.controller
     setError('')
     try {
       const response = await fetch(`/api${path}`, {
-        headers: { 'X-API-Key': apiKey }, cache: 'no-store', signal,
+        headers: { 'X-API-Key': apiKey, ...(body ? {'Content-Type': 'application/json'} : {}) },
+        method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined, cache: 'no-store', signal,
       })
       if (!signal.aborted && response.status === 401) handleLock()
       if (!response.ok) throw new Error('Request failed')
@@ -126,9 +127,9 @@ function Journal({ session, handleLock }) {
     }
     setIsSearching(true)
     const path = searchMode === 'keyword'
-      ? `/search?word=${encodeURIComponent(query)}`
-      : `/semantic_search?word=${encodeURIComponent(query)}`
-    api(path)
+      ? '/search'
+      : '/semantic_search'
+    api(path, {word: query})
       .then(data => setEntries(Array.isArray(data) ? data : []))
       .catch(() => {})
   }
@@ -143,7 +144,7 @@ function Journal({ session, handleLock }) {
     if (!insightQuery.trim()) return
     setInsightLoading(true)
     setInsightResult(null)
-    api(`/insights?q=${encodeURIComponent(insightQuery)}`)
+    api("/insights", {q: insightQuery})
       .then(data => {
         setInsightResult(data.answer ? data : null)
         setInsightLoading(false)

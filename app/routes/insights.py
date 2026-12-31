@@ -1,3 +1,6 @@
+from fastapi import Body
+from fastapi import Query
+from contextlib import closing
 from fastapi import APIRouter
 from app.db import get_connection
 from collections import Counter
@@ -18,6 +21,7 @@ insights_router = APIRouter()
 retrieval_query = """SELECT j.id, j.date, j.raw_text, e.sentiment, e.concepts,e.embeddings <=> %s::vector AS distance
 FROM journal_entries j
 JOIN entry_features e ON j.id = e.entry_id
+WHERE e.embeddings IS NOT NULL
 ORDER BY distance
 LIMIT %s;"""
 
@@ -40,7 +44,7 @@ Do not use markdown tables. Use bullet points and headers only.
 Keep your answer concise — under 250 words."""
 
 @insights_router.get("/insights")
-def insights(q:str,k: int=5):
+def insights(q: str = Query(..., min_length=1, max_length=1000), k: int = Query(5, ge=1, le=10)):
     if not q or not q.strip():
         raise HTTPException(status_code=422, detail="Query cannot be empty")
     response = co.embed(
@@ -53,65 +57,62 @@ def insights(q:str,k: int=5):
 
     query_vector = embeddings[0]
 
-    conn = get_connection()
-    cursor = conn.cursor()
+    with closing(get_connection()) as conn, closing(conn.cursor()) as cursor:
 
-    cursor.execute(retrieval_query, (query_vector, k))
-    tuple_rows = cursor.fetchall()
-    
-    search_list = []
-    for id_value,date_value,raw_text_value,sentiment_value,concepts_value,distance_value in tuple_rows:
-        dict_row = {}
-        dict_row["id"] = id_value
-        dict_row["date"] = date_value
-        dict_row["raw_text"] = raw_text_value
-        dict_row["concepts"] = concepts_value
-        dict_row["sentiment"] = sentiment_value
-        dict_row["distance"] = distance_value
-        search_list.append(dict_row)
+        cursor.execute(retrieval_query, (query_vector, k))
+        tuple_rows = cursor.fetchall()
 
-    concepts_set = set()
-    for dict_row in search_list:
-        concepts_value = dict_row["concepts"]
-        if concepts_value is None:
-            continue
-        for concept in concepts_value:
-            concepts_set.add(concept.lower())
+        search_list = []
+        for id_value,date_value,raw_text_value,sentiment_value,concepts_value,distance_value in tuple_rows:
+            dict_row = {}
+            dict_row["id"] = id_value
+            dict_row["date"] = date_value
+            dict_row["raw_text"] = raw_text_value
+            dict_row["concepts"] = concepts_value
+            dict_row["sentiment"] = sentiment_value
+            dict_row["distance"] = distance_value
+            search_list.append(dict_row)
 
- 
+        concepts_set = set()
+        for dict_row in search_list:
+            concepts_value = dict_row["concepts"]
+            if concepts_value is None:
+                continue
+            for concept in concepts_value:
+                concepts_set.add(concept.lower())
 
-    concepts_list = list(concepts_set)
-    concept_stats = []
-    if len(concepts_list)>0:
-        cursor.execute(concept_stats_query, (concepts_list,))
-        tuple_rows_with_meta = cursor.fetchall()
 
-       
-        for concept_val,entry_count_val,sentiment_val in tuple_rows_with_meta:
-            stats_row = {}
-            stats_row["concept"] = concept_val
-            stats_row["entry_count"] = entry_count_val
-            stats_row["avg_sentiment"] = sentiment_val
-            concept_stats.append(stats_row)
 
-    pair_counts = Counter()
-    for entry in search_list:
-        concepts_value = entry["concepts"]
-        if concepts_value is None:
-            continue
-        unique_concepts = sorted({c.lower() for c in concepts_value})
-        for pair in combinations(unique_concepts, 2):
-            pair_counts[pair] += 1
+        concepts_list = list(concepts_set)
+        concept_stats = []
+        if len(concepts_list)>0:
+            cursor.execute(concept_stats_query, (concepts_list,))
+            tuple_rows_with_meta = cursor.fetchall()
 
-    cooccurrence = []
-    for pair, count in pair_counts.items():
-        if count >= 2:
-            cooccurrence.append({"pair": list(pair), "count": count})
-    
-    
-            
-    cursor.close()
-    conn.close()
+
+            for concept_val,entry_count_val,sentiment_val in tuple_rows_with_meta:
+                stats_row = {}
+                stats_row["concept"] = concept_val
+                stats_row["entry_count"] = entry_count_val
+                stats_row["avg_sentiment"] = sentiment_val
+                concept_stats.append(stats_row)
+
+        pair_counts = Counter()
+        for entry in search_list:
+            concepts_value = entry["concepts"]
+            if concepts_value is None:
+                continue
+            unique_concepts = sorted({c.lower() for c in concepts_value})
+            for pair in combinations(unique_concepts, 2):
+                pair_counts[pair] += 1
+
+        cooccurrence = []
+        for pair, count in pair_counts.items():
+            if count >= 2:
+                cooccurrence.append({"pair": list(pair), "count": count})
+
+
+
 
     entry_blocks = []
     for entry in search_list:
@@ -160,7 +161,7 @@ def insights(q:str,k: int=5):
     temperature=0.2,
 )
     answer = completion.choices[0].message.content
-    
+
     return {
     "query": q,
     "sources": search_list,
@@ -170,3 +171,7 @@ def insights(q:str,k: int=5):
     },
     "answer": answer
     }
+
+@insights_router.post("/insights")
+def post_insights(q: str = Body(..., embed=True, min_length=1, max_length=1000), k: int = Body(5, ge=1, le=10)):
+    return insights(q,k)

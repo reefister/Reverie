@@ -13,7 +13,8 @@ window.fetch = async (url, options) => {
   if (options.headers['X-API-Key'] !== 'synthetic' || rejectNext)
     return new Response('', {status:401})
   if(url === '/api/session') return Response.json({authenticated:true})
-  if(url.startsWith('/api/insights?')) return Response.json({answer:'mock-answer', sources:[]})
+  if(['/api/search','/api/semantic_search','/api/insights'].includes(url) && (options.method !== 'POST' || !options.body)) throw Error('missing POST body')
+  if(url === '/api/insights') return Response.json({answer:'mock-answer', sources:[]})
   return Response.json([{id:1,date:'2026-01-01',raw_text:'mock-'+url.split('?')[0].split('/').pop()}])
 }
 onload = async () => {
